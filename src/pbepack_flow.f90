@@ -34,21 +34,18 @@ module pbepack_flow
 
 contains
 
-   type(flowterm) function flowterm_init(grid, name) result(self)
+   type(flowterm) function flowterm_init(name) result(self)
    !! Initialize `flowterm` object.
    !!$$
    !! \left ( \dot{u} \right )_{\mathrm{flow}} =
    !! \frac{q_{\mathrm{in}} u_{\mathrm{in}}(x,t) - q_{\mathrm{out}}u(x,t)}{V}
-   !! - u(x,t) \frac{\dot{V}}{V}
+   !! - \frac{u(x,t)}{V}\dot{V}
    !!$$
-      type(grid1), intent(in) :: grid
-         !! `grid1` object
       character(*), intent(in), optional :: name
          !! name (default="growth-term")
 
       ! Set properties
       call self%set_name(name, "flow-term")
-      call self%set_grid(grid)
 
       ! Allocate stuff
       call self%pbeterm_allocations()
@@ -63,11 +60,11 @@ contains
       real(rk), intent(in) :: u(:)
          !! cell-average number density, \( \bar{u_i}(t) \)
       real(rk), intent(in) :: uin(:)
-         !! inlet cell-average number density, \( \bar{u_{\mathrm{in},i}}(t) \)
+         !! inlet cell-average number density, \( \bar{u}_{\mathrm{in},i}(t) \)
       real(rk), intent(in) :: qin
-         !! inlet flowrate, \( q_{\mathrm{in}}(t) \)
+         !! inlet volume flowrate, \( q_{\mathrm{in}}(t) \)
       real(rk), intent(in) :: qout
-         !! outlet flowrate, \( q_{\mathrm{out}}(t) \)
+         !! outlet volume flowrate, \( q_{\mathrm{out}}(t) \)
       real(rk), intent(in) :: v
          !! system volume, \( V(t) \)
       real(rk), intent(in) :: vdot
@@ -77,7 +74,7 @@ contains
 
       call self%check_inited()
 
-      self%udot = (qin*uin - qout*u)/(v + EPS) - u/(v + EPS)*vdot
+      self%udot = (qin*uin - (qout + vdot)*u)/(v + EPS)
 
       if (present(udot)) udot = self%udot
 

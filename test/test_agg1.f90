@@ -12,7 +12,7 @@ module test_agg1
 
    public :: collect_tests_agg1
 
-   logical, parameter :: verbose = .false.
+   logical, parameter :: verbose = .true.
 
 contains
 
@@ -92,7 +92,7 @@ contains
       integer :: i
 
       ! Init linear grid
-      call gx%log(1e-2_rk, 1e2_rk, nc)
+      call gx%geometric(ZERO, 1e2_rk, 1.02_rk, nc)
 
       ! Init pbe object
       equation = pbe(gx, a=aconst, name="test_aconst")

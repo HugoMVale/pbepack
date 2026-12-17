@@ -2,10 +2,11 @@ module pbepack_quadratures
    use pbepack_kinds, only: rk
    use pbepack_lib, only: optval
    use hrweno_grids, only: grid1
+   use stdlib_quadrature, only: gauss_legendre
    implicit none
    private
 
-   public :: quadgrid1, evalmoment
+   public :: quadgrid1, quadgrid2, evalmoment
 
    abstract interface
       pure real(rk) function fx(x)
@@ -65,6 +66,50 @@ contains
       end associate
 
    end function quadgrid1
+
+   pure function quadgrid2(fnc, grid, average) result(res)
+   !! Cell-integral or cell-average of \( f(x) \) over grid, using Gauss-Legendre quadrature.
+   !! ```
+   !!   f(x) ^
+   !!        |                * * * *
+   !!        |          * * *++++++++++ *
+   !!        |        *                  *
+   !!        |     ++*++++++               *
+   !!        |     *                    ++++*+++++
+   !!        |                                 * *
+   !!       -|----|----.----|-----.----|----.-----|---->
+   !!               x_{i-i}      x_i      x_{i+1}
+   !! ```
+      procedure(fx) :: fnc
+         !! function \( f(x) \) to integrate/average over grid cells
+      type(grid1), intent(in) :: grid
+         !! `grid1` object
+      logical, intent(in), optional :: average
+         !! flag to compute cell-average instead of cell-integral
+      real(rk) :: res(grid%ncells)
+
+      integer, parameter :: ngauss = 6
+      real(rk), dimension(ngauss) :: x, w, z, fe
+      integer :: i, j
+
+      ! Get normalized points and weights
+      call gauss_legendre(z, w)
+
+      ! Evaluate f(x) at grid edges
+      do concurrent(i=1:grid%ncells)
+         x = z*grid%width(i)/2 + grid%center(i)
+         do j = 1, ngauss
+            fe(j) = fnc(x(j))
+         end do
+         res(i) = sum(w*fe)/2
+      end do
+
+      ! Convert cell-average to cell-integral
+      if (.not. (optval(average, .false.))) then
+         res = res*grid%width
+      end if
+
+   end function quadgrid2
 
    pure real(rk) function evalmoment(u, grid, order, normalize) result(res)
    !! \(m\)-th order moment of \( u(x,t) \):

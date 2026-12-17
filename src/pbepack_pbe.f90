@@ -1,13 +1,13 @@
 module pbepack_pbe
 !! Derived types and procedures to solve 1D PBEs.
-   use pbepack_kinds, only: rk, dp, VOIDREAL, ZERO
+   use pbepack_kinds, only: rk, dp, VOIDREAL, ZERO, ONE
    use pbepack_lib, only: optval, to_string, writearray, buildfilename
    use pbepack_basetypes, only: base, pbeterm
    use pbepack_agg, only: aggterm, afnc_t
    use pbepack_break, only: breakterm, bfnc_t, dfnc_t
    use pbepack_growth, only: growthterm, gfnc_t
    use pbepack_flow, only: flowterm
-   use pbepack_quadratures, only: quadgrid1
+   use pbepack_quadratures, only: quadgrid1, quadgrid2
    use hrweno_grids, only: grid1
    use odepack_mod, only: lsoda_class
    implicit none
@@ -77,7 +77,7 @@ module pbepack_pbe
 contains
 
    type(pbe) function pbe_init(grid, g, a, b, d, moment, update_a, update_b, update_d, &
-                               name) result(self)
+                               flow, name) result(self)
    !! Initialize `pbe` object.
    !!$$
    !! \frac{\partial}{\partial t} u(x,t) = \\
@@ -105,6 +105,8 @@ contains
          !! if `true`, \( b(x,\textbf{y}) \) is reevaluated at each step (default=true)
       logical, intent(in), optional :: update_d
          !! if `true`, \( d(x,x',\textbf{y}) \) is reevaluated at each step (default=true)
+      logical, intent(in), optional :: flow
+         !! if `true`, the system is assumed to be open (default=false)
       character(*), intent(in), optional :: name
          !! name (default="pbe")
       integer :: moment_
@@ -132,7 +134,10 @@ contains
                                 optval(update_d, .true.), name=name//"-break")
       end if
 
-      ! Init source term
+      ! Init flow term
+      if (optval(flow, .false.)) then
+         self%flow = flowterm(name=name//"-flow")
+      end if
 
       ! Allocate stuff
       call self%pbeterm_allocations()
@@ -145,11 +150,11 @@ contains
       class(pbe), intent(inout) :: self
          !! object
       real(rk), intent(in) :: u(:)
-         !! cell-average number density, \( \bar{u_i}(t) \)
+         !! cell-average number density, \( \bar{u}_{i}(t) \)
       real(rk), intent(in) :: y(:)
          !! environment vector, \(y_j(t)\)
       real(rk), intent(in), optional :: uin(:)
-         !! inlet cell-average number density, \( \bar{u_{\mathrm{in},i}}(t) \)
+         !! inlet cell-average number density, \( \bar{u}_{\mathrm{in},i}(t) \)
       real(rk), intent(in), optional :: qin
          !! inlet flowrate, \( q_{\mathrm{in}}(t) \)
       real(rk), intent(in), optional :: qout
@@ -159,7 +164,7 @@ contains
       real(rk), intent(in), optional :: vdot
          !! volume derivative, \( \dot{V}(t) \)
       real(rk), intent(out), optional :: udot(:)
-         !! total rate of change, \( \dot{u_i}(t) \)
+         !! total rate of change, \( \dot{u}_{i}(t) \)
 
       call self%check_inited()
 
@@ -182,7 +187,12 @@ contains
          end if
 
          if (self%flow%inited) then
-            call self%flow%eval(u, uin, qin, qout, v, vdot)
+            call self%flow%eval(u, &
+                                uin=optval(uin, 0*u), &
+                                qin=optval(qin, ZERO), &
+                                qout=optval(qout, ZERO), &
+                                v=optval(v, ONE), &
+                                vdot=optval(vdot, ZERO))
             udot_ = udot_ + self%flow%udot
          end if
 
@@ -248,7 +258,7 @@ contains
       res = pbesol(npoints, ncells, nenvs)
 
       ! Evaluate and assign initial condition
-      z(:ncells) = quadgrid1(u0fnc, self%grid, average=.true.)
+      z(:ncells) = quadgrid2(u0fnc, self%grid, average=.true.)
       if (nenvs > 0) z(ncells + 1:) = y0
 
       ! Integrate
@@ -281,9 +291,9 @@ contains
          integer, intent(out) :: ierr
 
          if (nenvs == 0) then
-            call self%eval(z_, VOIDREAL, udot=zdot_)
+            call self%eval(u=z_, y=VOIDREAL, udot=zdot_)
          else
-            call self%eval(z_(:ncells), z_(ncells + 1:), udot=zdot_(:ncells))
+            call self%eval(u=z_(:ncells), y=z_(ncells + 1:), udot=zdot_(:ncells))
             if (present(ydotfnc)) then
                zdot_(ncells + 1:) = ydotfnc(t_, z_(ncells + 1:))
             end if
